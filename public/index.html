@@ -43,17 +43,18 @@ const ymd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+Stri
 const parse=s=>{const[a,b,c]=s.split("-").map(Number);return new Date(a,b-1,c)};
 const nice=s=>parse(s).toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"});
 const GR=["Kinder","1","2","3","4","5","6","7","8","9","10","11","12"];
-let cfg={riceS:10,ulamS:40,riceR:15,ulamR:50,cutoff:"15:00"},pin=sessionStorage.getItem("pin")||"",admin=false;
-let menu=[],mine=[],all=[],tab="order",cust="student",cart={},msg="",day,adminDay=ymd(new Date());
+let cfg={riceS:10,ulamS:40,riceR:15,ulamR:50,cutoff:"08:00"},pin=sessionStorage.getItem("pin")||"",admin=false;
+let menu=[],mine=[],all=[],tab="order",cust="student",cart={},msg="",day,adminDay=new Date(Date.now()+8*36e5).toISOString().slice(0,10);
 
 async function api(p,o={}){const r=await fetch(p,{method:o.method||"GET",headers:{"Content-Type":"application/json","x-admin-pin":pin},body:o.body?JSON.stringify(o.body):undefined});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Request failed");return j}
-const deadline=d=>{const x=parse(d),[h,m]=cfg.cutoff.split(":");x.setDate(x.getDate()-1);x.setHours(+h,+m,0,0);return x};
+// Cut-off = cutoff time on the order date, in Philippine time (UTC+8)
+const deadline=d=>{const[a,b,c]=d.split("-").map(Number),[h,m]=cfg.cutoff.split(":");return new Date(Date.UTC(a,b-1,c,+h-8,+m))};
 const open=d=>new Date()<deadline(d);
 const fmtT=t=>{const[h,m]=t.split(":");return new Date(2000,0,1,h,m).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})};
 const price=it=>cust==="student"?it.ps:it.pr;
 const myIds=()=>JSON.parse(localStorage.getItem("ids")||"[]");
-function defaultDay(){const n=new Date(),[h,m]=cfg.cutoff.split(":"),t=new Date(n);t.setDate(t.getDate()+1);if(n>=new Date(n.getFullYear(),n.getMonth(),n.getDate(),h,m))t.setDate(t.getDate()+1);return ymd(t)}
+function defaultDay(){const t=new Date(Date.now()+8*36e5).toISOString().slice(0,10);if(open(t))return t;const x=parse(t);x.setDate(x.getDate()+1);return ymd(x)}
 
 async function loadMenu(d){try{menu=await api("/api/menu?date="+d)}catch{menu=[]}}
 async function loadAll(){if(!admin)return;try{all=await api("/api/admin/orders?date="+adminDay)}catch{all=[]}}
@@ -62,7 +63,7 @@ async function loadMine(){const ids=myIds();mine=ids.length?await api("/api/mine
 function navBar(){const t=[["order","Order"],["mine","My orders"]];
  t.push(admin?["track","Tracker"]:["login","Admin"]);if(admin)t.push(["prep","Prep sheet"],["menu","Menu"],["set","Prices"]);
  $("#nav").innerHTML=t.map(([k,l])=>`<button class="${tab===k?"on":""}" data-t="${k}">${l}</button>`).join("")}
-function banner(d){const dl=deadline(d);return open(d)?`<div class="warn">⏰ Reminder: orders for ${esc(nice(d))} must be placed by <b>${esc(dl.toLocaleDateString(undefined,{weekday:"long"}))}, ${fmtT(cfg.cutoff)}</b> (the afternoon before).</div>`:`<div class="warn bad">Orders for ${esc(nice(d))} are closed (deadline was ${esc(dl.toLocaleDateString(undefined,{weekday:"short"}))} ${fmtT(cfg.cutoff)}).</div>`}
+function banner(d){return open(d)?`<div class="warn">⏰ Reminder: orders for ${esc(nice(d))} must be placed before <b>${fmtT(cfg.cutoff)} on that day</b> (Philippine time).</div>`:`<div class="warn bad">Orders for ${esc(nice(d))} are closed (the deadline was ${fmtT(cfg.cutoff)} that day).</div>`}
 const total=()=>menu.reduce((s,it)=>s+(cart[it.id]||0)*price(it),0);
 
 function vOrder(){return banner(day)+`<div class="card"><label>Order for date</label><input type="date" id="d" value="${day}">
@@ -98,7 +99,7 @@ function vPrep(){const os=all,sm=sums(os),groups={};
  <div class="mu" style="margin-top:10px">Printed ${esc(new Date().toLocaleString())}</div></div>`}
 
 function vMenu(){
- const txt=`🍽️ Menu for ${nice(adminDay)}\n`+menu.map(i=>`• ${i.name} – Student ${php(i.ps)} / Regular ${php(i.pr)}`).join("\n")+`\n\n⏰ Place your order by ${deadline(adminDay).toLocaleDateString(undefined,{weekday:"long"})}, ${fmtT(cfg.cutoff)}.`;
+ const txt=`🍽️ Menu for ${nice(adminDay)}\n`+menu.map(i=>`• ${i.name} – Student ${php(i.ps)} / Regular ${php(i.pr)}`).join("\n")+`\n\n⏰ Place your order in the app before ${fmtT(cfg.cutoff)} on ${nice(adminDay)}.`;
  return dateBar()+`<div class="card"><h2>Items</h2>${menu.map(i=>`<div class="item"><div><b>${esc(i.name)}</b><span class="mu">${esc(i.cat)} · Student ${php(i.ps)} · Regular ${php(i.pr)}</span></div><button class="btn s" data-rm="${i.id}">Remove</button></div>`).join("")||`<div class="mu">No items for this date.</div>`}</div>
  <div class="card"><h2>Add item</h2><label>Category</label><select id="ic"><option value="rice">Rice</option><option value="ulam">Main dish (ulam)</option><option value="snack">Snack</option><option value="drink">Drink</option></select>
  <label>Name</label><input id="in" placeholder="e.g. Chicken adobo"><div class="row"><div><label>Student price</label><input id="ips" type="number" min="0"></div><div><label>Regular price</label><input id="ipr" type="number" min="0"></div></div><button class="btn" id="add">Add to menu</button></div>
@@ -106,7 +107,7 @@ function vMenu(){
 
 function vSet(){return `<div class="card"><h2>Default prices &amp; deadline</h2><div class="row"><div><label>Student rice</label><input id="s1" type="number" value="${cfg.riceS}"></div><div><label>Student ulam</label><input id="s2" type="number" value="${cfg.ulamS}"></div></div>
  <div class="row"><div><label>Regular rice</label><input id="s3" type="number" value="${cfg.riceR}"></div><div><label>Regular ulam</label><input id="s4" type="number" value="${cfg.ulamR}"></div></div>
- <label>Order cut-off (afternoon before)</label><input id="s5" type="time" value="${cfg.cutoff}"><button class="btn" id="sv">Save</button><div id="m" class="mu" style="margin-top:8px">${msg}</div></div>`}
+ <label>Order cut-off time (on the menu date, Philippine time)</label><input id="s5" type="time" value="${cfg.cutoff}"><button class="btn" id="sv">Save</button><div id="m" class="mu" style="margin-top:8px">${msg}</div></div>`}
 
 function render(){navBar();const snap={nm:$("#nm")?.value,gr:$("#gr")?.value,sc:$("#sc")?.value};
  $("#view").innerHTML={order:vOrder,mine:vMine,login:vLogin,track:vTrack,prep:vPrep,menu:vMenu,set:vSet}[tab]();

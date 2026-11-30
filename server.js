@@ -6,7 +6,7 @@ const PORT = process.env.PORT || 3000, PROD = !!process.env.DATABASE_URL;
 const PIN = process.env.ADMIN_PIN || (PROD ? null : "LMESCanteen321");
 if (!PIN) { console.error("ADMIN_PIN environment variable is required when DATABASE_URL is set."); process.exit(1); }
 const PUB = path.join(__dirname, "public");
-const DEF = { riceS: 10, ulamS: 40, riceR: 15, ulamR: 50, cutoff: "15:00" };
+const DEF = { riceS: 10, ulamS: 40, riceR: 15, ulamR: 50, cutoff: "08:00" };
 const GRADES = ["Kinder", ...Array.from({ length: 12 }, (_, i) => String(i + 1))];
 let cfg = { ...DEF };
 
@@ -56,7 +56,8 @@ const store = PROD ? pgStore() : fileStore();
 const send = (r, c, o) => { r.writeHead(c, { "Content-Type": "application/json" }); r.end(JSON.stringify(o)); };
 const body = req => new Promise(ok => { let s = ""; req.on("data", c => { s += c; if (s.length > 1e6) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(s || "{}")); } catch { ok({}); } }); });
 const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
-const deadline = d => { const [a, b, c] = d.split("-").map(Number), [h, m] = cfg.cutoff.split(":"); return new Date(a, b - 1, c - 1, +h, +m); };
+// Cut-off = cutoff time ON the order date, in Philippine time (UTC+8, no daylight saving), whatever timezone the server runs in.
+const deadline = d => { const [a, b, c] = d.split("-").map(Number), [h, m] = cfg.cutoff.split(":"); return new Date(Date.UTC(a, b - 1, c, +h - 8, +m)); };
 const clean = (s, n) => String(s || "").trim().slice(0, n);
 const num = v => (Number.isFinite(+v) && +v >= 0 ? +v : 0);
 const hash = s => crypto.createHash("sha256").update(String(s)).digest();
@@ -130,7 +131,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === "/api/admin/config" && m === "PUT") {
         const b = await body(req);
-        cfg = { riceS: num(b.riceS), ulamS: num(b.ulamS), riceR: num(b.riceR), ulamR: num(b.ulamR), cutoff: /^\d{2}:\d{2}$/.test(b.cutoff) ? b.cutoff : "15:00" };
+        cfg = { riceS: num(b.riceS), ulamS: num(b.ulamS), riceR: num(b.riceR), ulamR: num(b.ulamR), cutoff: /^\d{2}:\d{2}$/.test(b.cutoff) ? b.cutoff : "08:00" };
         await store.setConfig(cfg); return send(res, 200, cfg);
       }
     }
