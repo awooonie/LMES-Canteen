@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>School Canteen Orders</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#faf7f2;--card:#fff;--tx:#23201b;--mu:#7a7266;--ac:#c2410c;--ac2:#fff;--bd:#e6dfd3;--ok:#15803d;--warn:#b45309;--wbg:#fff3df}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1714;--card:#25211c;--tx:#f3eee6;--mu:#a49b8d;--ac:#f97316;--ac2:#1a1714;--bd:#3a342c;--ok:#4ade80;--warn:#fbbf24;--wbg:#3a2d12}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px 14px 40px}h1{font-size:1.35rem;margin:0 0 2px}h2{font-size:1.05rem;margin:0 0 10px}.mu{color:var(--mu);font-size:.88rem}
+nav{display:flex;gap:6px;overflow-x:auto;margin:12px 0}
+nav button{flex:none;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:99px;font:inherit;font-size:.92rem;cursor:pointer}
+nav button.on{background:var(--ac);color:var(--ac2);border-color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.warn{background:var(--wbg);color:var(--warn);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:.92rem}
+.bad{color:#dc2626}.good{color:var(--ok)}
+label{display:block;font-size:.85rem;color:var(--mu);margin:8px 0 3px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.btn{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;background:var(--ac);color:var(--ac2);font:inherit;font-weight:600;cursor:pointer}
+.btn.s{width:auto;margin:0;padding:6px 12px;font-size:.85rem;background:var(--bd);color:var(--tx)}.btn:disabled{opacity:.5}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--bd)}.item:last-child{border:0}.item b{display:block}
+.qty{display:flex;align-items:center;gap:10px}.qty button{width:34px;height:34px;border-radius:50%;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:1.1rem;cursor:pointer}
+.seg{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden}.seg button{flex:1;padding:9px;border:0;background:var(--bg);color:var(--tx);font:inherit;cursor:pointer}.seg .on{background:var(--ac);color:var(--ac2)}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--bd)}
+.tot{font-size:1.1rem;font-weight:700;display:flex;justify-content:space-between;margin-top:10px}.big{font-size:1.6rem;font-weight:700}
+.sheet h2{margin-top:14px}.sheet .qn{font-size:1.3rem;font-weight:700;text-align:right}
+.pk{break-inside:avoid;border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.pk b{display:block}.pk div{font-size:.9rem}
+@media print{
+ body{background:#fff;color:#000;font-size:12pt}main{max-width:none;padding:0}
+ nav,#who,.noprint,h1{display:none!important}
+ .card{border:0;padding:0;margin:0}.pk{border:1px solid #000}.mu{color:#333}
+ .sheet .ph{display:block!important}
+}
+.ph{display:none}
+</style></head><body><main>
+<h1>🍚 School Canteen Orders</h1><div class="mu" id="who">Parent view · place your lunch &amp; snack orders</div>
+<nav id="nav"></nav><div id="view"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s),php=n=>"₱"+Number(n||0).toFixed(2).replace(/\.00$/,"");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ymd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const parse=s=>{const[a,b,c]=s.split("-").map(Number);return new Date(a,b-1,c)};
+const nice=s=>parse(s).toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"});
+const GR=["Kinder","1","2","3","4","5","6","7","8","9","10","11","12"];
+let cfg={riceS:10,ulamS:40,riceR:15,ulamR:50,cutoff:"15:00"},pin=sessionStorage.getItem("pin")||"",admin=false;
+let menu=[],mine=[],all=[],tab="order",cust="student",cart={},msg="",day,adminDay=ymd(new Date());
+
+async function api(p,o={}){const r=await fetch(p,{method:o.method||"GET",headers:{"Content-Type":"application/json","x-admin-pin":pin},body:o.body?JSON.stringify(o.body):undefined});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Request failed");return j}
+const deadline=d=>{const x=parse(d),[h,m]=cfg.cutoff.split(":");x.setDate(x.getDate()-1);x.setHours(+h,+m,0,0);return x};
+const open=d=>new Date()<deadline(d);
+const fmtT=t=>{const[h,m]=t.split(":");return new Date(2000,0,1,h,m).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})};
+const price=it=>cust==="student"?it.ps:it.pr;
+const myIds=()=>JSON.parse(localStorage.getItem("ids")||"[]");
+function defaultDay(){const n=new Date(),[h,m]=cfg.cutoff.split(":"),t=new Date(n);t.setDate(t.getDate()+1);if(n>=new Date(n.getFullYear(),n.getMonth(),n.getDate(),h,m))t.setDate(t.getDate()+1);return ymd(t)}
+
+async function loadMenu(d){try{menu=await api("/api/menu?date="+d)}catch{menu=[]}}
+async function loadAll(){if(!admin)return;try{all=await api("/api/admin/orders?date="+adminDay)}catch{all=[]}}
+async function loadMine(){const ids=myIds();mine=ids.length?await api("/api/mine",{method:"POST",body:{ids}}):[]}
+
+function navBar(){const t=[["order","Order"],["mine","My orders"]];
+ t.push(admin?["track","Tracker"]:["login","Admin"]);if(admin)t.push(["prep","Prep sheet"],["menu","Menu"],["set","Prices"]);
+ $("#nav").innerHTML=t.map(([k,l])=>`<button class="${tab===k?"on":""}" data-t="${k}">${l}</button>`).join("")}
+function banner(d){const dl=deadline(d);return open(d)?`<div class="warn">⏰ Reminder: orders for ${esc(nice(d))} must be placed by <b>${esc(dl.toLocaleDateString(undefined,{weekday:"long"}))}, ${fmtT(cfg.cutoff)}</b> (the afternoon before).</div>`:`<div class="warn bad">Orders for ${esc(nice(d))} are closed (deadline was ${esc(dl.toLocaleDateString(undefined,{weekday:"short"}))} ${fmtT(cfg.cutoff)}).</div>`}
+const total=()=>menu.reduce((s,it)=>s+(cart[it.id]||0)*price(it),0);
+
+function vOrder(){return banner(day)+`<div class="card"><label>Order for date</label><input type="date" id="d" value="${day}">
+ <label>Ordering for</label><div class="seg"><button data-c="student" class="${cust==="student"?"on":""}">Student</button><button data-c="regular" class="${cust==="regular"?"on":""}">Regular (adult)</button></div>
+ <label>Name</label><input id="nm" autocomplete="off" placeholder="Full name of student"><div class="row"><div><label>Grade</label><select id="gr">${GR.map(g=>`<option>${g}</option>`).join("")}</select></div><div><label>Section</label><input id="sc" placeholder="e.g. Sampaguita"></div></div></div>
+ <div class="card"><h2>Menu · ${esc(nice(day))}</h2>${menu.length?menu.map(it=>`<div class="item"><div><b>${esc(it.name)}</b><span class="mu">${esc(it.cat)} · ${php(price(it))}</span></div><div class="qty"><button data-q="${it.id}" data-s="-1">−</button><span>${cart[it.id]||0}</span><button data-q="${it.id}" data-s="1">+</button></div></div>`).join(""):`<div class="mu">The menu for this date hasn’t been posted yet. Check the parents’ group chat.</div>`}
+ <div class="tot"><span>Total</span><span>${php(total())}</span></div><button class="btn" id="go" ${open(day)&&menu.length?"":"disabled"}>Place order</button><div id="m" class="mu" style="margin-top:8px">${msg}</div></div>`}
+
+function vMine(){const l=[...mine].sort((a,b)=>b.date.localeCompare(a.date));
+ return `<div class="card"><h2>My orders</h2>${l.length?l.map(o=>`<div class="item"><div><b>${esc(o.name)} · ${esc(o.grade)}-${esc(o.section)}</b><span class="mu">${esc(nice(o.date))}<br>${o.items.map(i=>esc(i.qty+"× "+i.name)).join(", ")}</span></div><div style="text-align:right"><b>${php(o.total)}</b>${open(o.date)?`<br><button class="btn s" data-x="${o.id}">Cancel</button>`:""}</div></div>`).join(""):`<div class="mu">No orders from this device yet.</div>`}</div>`}
+
+function vLogin(){return `<div class="card"><h2>Admin login</h2><label>PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off"><button class="btn" id="li">Log in</button><div id="m" class="mu" style="margin-top:8px">${msg}</div></div>`}
+
+function sums(os){const s={};os.forEach(o=>o.items.forEach(i=>{const e=s[i.name]=s[i.name]||{q:0,a:0,cat:i.cat};e.q+=i.qty;e.a+=i.qty*i.price}));return s}
+function dateBar(){return `<div class="card noprint"><label>Date</label><input type="date" id="ad" value="${adminDay}"></div>`}
+
+function vTrack(){const os=all,sm=sums(os),g=os.reduce((s,o)=>s+o.total,0);
+ return dateBar()+`<div class="card"><div class="row"><div><div class="big">${os.length}</div><div class="mu">orders</div></div><div><div class="big">${php(g)}</div><div class="mu">expected sales</div></div></div></div>
+ <div class="card"><h2>Total per menu item</h2><div class="tw"><table><tr><th>Item</th><th>Qty</th><th>Amount</th></tr>${Object.entries(sm).map(([k,v])=>`<tr><td>${esc(k)}</td><td><b>${v.q}</b></td><td>${php(v.a)}</td></tr>`).join("")||`<tr><td colspan="3" class="mu">No orders yet.</td></tr>`}</table></div></div>
+ <div class="card"><h2>All orders</h2><div class="tw"><table><tr><th>Name</th><th>Gr</th><th>Sec</th><th>Type</th><th>Order</th><th>Total</th><th></th></tr>${sortO(os).map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.grade)}</td><td>${esc(o.section)}</td><td>${o.cust==="student"?"Student":"Regular"}</td><td>${o.items.map(i=>esc(i.qty+"× "+i.name)).join(", ")}</td><td>${php(o.total)}</td><td><button class="btn s" data-del="${o.id}">✕</button></td></tr>`).join("")}</table></div>
+ <button class="btn" id="csv" ${os.length?"":"disabled"}>Download CSV</button></div>`}
+const gi=g=>GR.indexOf(g);
+const sortO=os=>[...os].sort((a,b)=>gi(a.grade)-gi(b.grade)||a.section.localeCompare(b.section)||a.name.localeCompare(b.name));
+
+function vPrep(){const os=all,sm=sums(os),groups={};
+ sortO(os).forEach(o=>{const k=(o.grade==="Kinder"?"Kinder":"Grade "+o.grade)+" – "+o.section;(groups[k]=groups[k]||[]).push(o)});
+ const st=os.filter(o=>o.cust==="student").length;
+ return dateBar()+`<div class="card sheet"><button class="btn noprint" id="pr" style="margin:0 0 12px">🖨️ Print prep sheet</button>
+ <h2 class="ph" style="font-size:1.4rem;margin:0">Canteen Prep Sheet</h2>
+ <h2>${esc(nice(adminDay))} · ${os.length} orders (${st} student, ${os.length-st} regular)</h2>
+ <div class="tw"><table><tr><th>PREPARE</th><th class="qn">QTY</th></tr>${Object.entries(sm).map(([k,v])=>`<tr><td>${esc(k)} <span class="mu">(${esc(v.cat)})</span></td><td class="qn">${v.q}</td></tr>`).join("")||`<tr><td colspan="2" class="mu">No orders for this date.</td></tr>`}</table></div>
+ <h2>Packing list by class</h2>${Object.entries(groups).map(([k,l])=>`<div class="pk"><b>${esc(k)} · ${l.length}</b>${l.map(o=>`<div>☐ ${esc(o.name)}${o.cust==="regular"?" (regular)":""} — ${o.items.map(i=>esc(i.qty+"× "+i.name)).join(", ")}</div>`).join("")}</div>`).join("")}
+ <div class="mu" style="margin-top:10px">Printed ${esc(new Date().toLocaleString())}</div></div>`}
+
+function vMenu(){
+ const txt=`🍽️ Menu for ${nice(adminDay)}\n`+menu.map(i=>`• ${i.name} – Student ${php(i.ps)} / Regular ${php(i.pr)}`).join("\n")+`\n\n⏰ Place your order by ${deadline(adminDay).toLocaleDateString(undefined,{weekday:"long"})}, ${fmtT(cfg.cutoff)}.`;
+ return dateBar()+`<div class="card"><h2>Items</h2>${menu.map(i=>`<div class="item"><div><b>${esc(i.name)}</b><span class="mu">${esc(i.cat)} · Student ${php(i.ps)} · Regular ${php(i.pr)}</span></div><button class="btn s" data-rm="${i.id}">Remove</button></div>`).join("")||`<div class="mu">No items for this date.</div>`}</div>
+ <div class="card"><h2>Add item</h2><label>Category</label><select id="ic"><option value="rice">Rice</option><option value="ulam">Main dish (ulam)</option><option value="snack">Snack</option><option value="drink">Drink</option></select>
+ <label>Name</label><input id="in" placeholder="e.g. Chicken adobo"><div class="row"><div><label>Student price</label><input id="ips" type="number" min="0"></div><div><label>Regular price</label><input id="ipr" type="number" min="0"></div></div><button class="btn" id="add">Add to menu</button></div>
+ <div class="card"><h2>Share in group chat</h2><textarea id="gc" rows="${menu.length+5}" readonly>${esc(txt)}</textarea><button class="btn" id="cp">Copy message</button></div>`}
+
+function vSet(){return `<div class="card"><h2>Default prices &amp; deadline</h2><div class="row"><div><label>Student rice</label><input id="s1" type="number" value="${cfg.riceS}"></div><div><label>Student ulam</label><input id="s2" type="number" value="${cfg.ulamS}"></div></div>
+ <div class="row"><div><label>Regular rice</label><input id="s3" type="number" value="${cfg.riceR}"></div><div><label>Regular ulam</label><input id="s4" type="number" value="${cfg.ulamR}"></div></div>
+ <label>Order cut-off (afternoon before)</label><input id="s5" type="time" value="${cfg.cutoff}"><button class="btn" id="sv">Save</button><div id="m" class="mu" style="margin-top:8px">${msg}</div></div>`}
+
+function render(){navBar();const snap={nm:$("#nm")?.value,gr:$("#gr")?.value,sc:$("#sc")?.value};
+ $("#view").innerHTML={order:vOrder,mine:vMine,login:vLogin,track:vTrack,prep:vPrep,menu:vMenu,set:vSet}[tab]();
+ if(tab==="order"&&snap.nm!=null){$("#nm").value=snap.nm;$("#gr").value=snap.gr;$("#sc").value=snap.sc}
+ if(tab==="menu"){const c=$("#ic");c.onchange=()=>{const r=c.value;$("#ips").value=r==="rice"?cfg.riceS:r==="ulam"?cfg.ulamS:"";$("#ipr").value=r==="rice"?cfg.riceR:r==="ulam"?cfg.ulamR:""};c.onchange()}}
+
+async function go(t){tab=t;msg="";if(t==="mine")await loadMine();
+ if(["track","prep","menu"].includes(t)){await Promise.all([loadAll(),loadMenu(adminDay)])}
+ if(t==="order")await loadMenu(day);render()}
+
+document.addEventListener("change",async e=>{
+ if(e.target.id==="d"&&e.target.value){day=e.target.value;cart={};msg="";await loadMenu(day);render()}
+ if(e.target.id==="ad"&&e.target.value){adminDay=e.target.value;await go(tab)}});
+
+document.addEventListener("click",async e=>{const t=e.target,D=t.dataset;
+ try{
+ if(D.t)await go(D.t);
+ if(D.c){cust=D.c;render()}
+ if(D.q){cart[D.q]=Math.max(0,(cart[D.q]||0)+ +D.s);render()}
+ if(t.id==="go")await place();
+ if(D.x){await api("/api/orders/"+D.x,{method:"DELETE"});await loadMine();render()}
+ if(t.id==="li"){pin=$("#pin").value;try{await api("/api/admin/check");admin=true;sessionStorage.setItem("pin",pin);$("#who").textContent="Admin view · manage menu, prices and orders";await go("track")}catch(err){pin="";msg='<span class="bad">'+esc(err.message)+'</span>';render()}}
+ if(D.del&&confirm("Remove this order?")){await api("/api/admin/orders/"+D.del,{method:"DELETE"});await loadAll();render()}
+ if(t.id==="add"){const n=$("#in").value.trim(),ps=$("#ips").value,pr=$("#ipr").value;if(!n||ps===""||pr==="")return alert("Enter a name and both prices.");
+  menu=await api("/api/admin/menu",{method:"PUT",body:{date:adminDay,items:[...menu,{id:Date.now().toString(36),name:n,cat:$("#ic").value,ps:+ps,pr:+pr}]}});render()}
+ if(D.rm){menu=await api("/api/admin/menu",{method:"PUT",body:{date:adminDay,items:menu.filter(i=>i.id!==D.rm)}});render()}
+ if(t.id==="cp"){const g=$("#gc");g.select();try{await navigator.clipboard.writeText(g.value)}catch{document.execCommand("copy")}t.textContent="Copied ✓"}
+ if(t.id==="sv"){cfg=await api("/api/admin/config",{method:"PUT",body:{riceS:$("#s1").value,ulamS:$("#s2").value,riceR:$("#s3").value,ulamR:$("#s4").value,cutoff:$("#s5").value}});msg='<span class="good">Saved ✓</span>';render()}
+ if(t.id==="pr")window.print();
+ if(t.id==="csv"){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const rows=[["Name","Grade","Section","Type","Order","Date","Total"],...all.map(o=>[o.name,o.grade,o.section,o.cust,o.items.map(i=>i.qty+"x "+i.name).join("; "),o.date,o.total])];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv"}));a.download="orders-"+adminDay+".csv";a.click()}
+ }catch(err){alert(err.message)}});
+
+async function place(){const nm=$("#nm").value.trim(),sc=$("#sc").value.trim(),m=$("#m");
+ const items=menu.filter(i=>cart[i.id]).map(i=>({id:i.id,qty:cart[i.id]}));
+ if(!nm||!sc)return m.textContent="Please enter name, grade and section.";if(!items.length)return m.textContent="Add at least one item.";
+ $("#go").disabled=true;
+ try{const o=await api("/api/orders",{method:"POST",body:{name:nm,grade:$("#gr").value,section:sc,cust,date:day,items}});
+  localStorage.setItem("ids",JSON.stringify([...myIds(),o.id]));cart={};msg=`<span class="good">✓ Order placed for ${esc(nice(day))} — ${php(o.total)}</span>`;render()}
+ catch(e){$("#go").disabled=false;m.textContent=e.message}}
+
+(async()=>{try{cfg=await api("/api/config")}catch{}
+ day=defaultDay();
+ if(pin){try{await api("/api/admin/check");admin=true;$("#who").textContent="Admin view · manage menu, prices and orders"}catch{pin=""}}
+ await loadMenu(day);render();
+ setInterval(async()=>{if(admin&&(tab==="track"||tab==="prep")&&!document.hidden){await loadAll();render()}},15000)})();
+</script></body></html>
